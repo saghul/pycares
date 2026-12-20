@@ -567,8 +567,11 @@ class Channel:
             optmask = optmask |  _lib.ARES_OPT_EVENT_THREAD
             options.evsys = _lib.ARES_EVSYS_DEFAULT
 
+        lookups_c = resolvconf_path_c = None
+
         if lookups:
-            options.lookups = _ffi.new('char[]', ascii_bytes(lookups))
+            lookups_c = _ffi.new('char[]', ascii_bytes(lookups))
+            options.lookups = lookups_c
             optmask = optmask |  _lib.ARES_OPT_LOOKUPS
 
         if domains:
@@ -586,7 +589,8 @@ class Channel:
 
         if resolvconf_path is not None:
             optmask = optmask |  _lib.ARES_OPT_RESOLVCONF
-            options.resolvconf_path = _ffi.new('char[]', ascii_bytes(resolvconf_path))
+            resolvconf_path_c = _ffi.new('char[]', ascii_bytes(resolvconf_path))
+            options.resolvconf_path = resolvconf_path_c
 
         r = _lib.ares_init_options(channel, options, optmask)
         if r != _lib.ARES_SUCCESS:
