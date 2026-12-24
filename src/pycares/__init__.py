@@ -14,6 +14,7 @@ from ._version import __version__
 
 import contextlib
 import math
+import os
 import socket
 import threading
 from collections.abc import Callable, Iterable
@@ -484,6 +485,16 @@ class _ChannelShutdownManager:
 _shutdown_manager = _ChannelShutdownManager()
 
 
+def _reset_shutdown_manager() -> None:
+    global _shutdown_manager
+    _shutdown_manager = _ChannelShutdownManager()
+
+
+# Threads don't survive a fork, so a child process needs its own manager.
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_shutdown_manager)
+
+
 class Channel:
     __qtypes__ = (_lib.ARES_REC_TYPE_A, _lib.ARES_REC_TYPE_AAAA, _lib.ARES_REC_TYPE_ANY, _lib.ARES_REC_TYPE_CAA, _lib.ARES_REC_TYPE_CNAME, _lib.ARES_REC_TYPE_HTTPS, _lib.ARES_REC_TYPE_MX, _lib.ARES_REC_TYPE_NAPTR, _lib.ARES_REC_TYPE_NS, _lib.ARES_REC_TYPE_PTR, _lib.ARES_REC_TYPE_SOA, _lib.ARES_REC_TYPE_SRV, _lib.ARES_REC_TYPE_TLSA, _lib.ARES_REC_TYPE_TXT, _lib.ARES_REC_TYPE_URI)
     __qclasses__ = (_lib.ARES_CLASS_IN, _lib.ARES_CLASS_CHAOS, _lib.ARES_CLASS_HESOID, _lib.ARES_CLASS_NONE, _lib.ARES_CLASS_ANY)
@@ -510,6 +521,9 @@ class Channel:
         # Initialize _channel to None first to ensure __del__ doesn't fail
         self._channel = None
         self._lock = threading.RLock()
+        # Keep the manager of the process that created the channel. Destroying a
+        # channel in a forked child can block forever if it had pending queries.
+        self._shutdown_manager = _shutdown_manager
 
         # Store flags for later use (default is 0 if not specified)
         self._flags = flags if flags is not None else 0
@@ -603,7 +617,7 @@ class Channel:
             self.set_local_dev(local_dev)
 
         # Ensure the shutdown thread is started
-        _shutdown_manager.start()
+        self._shutdown_manager.start()
 
     def __del__(self) -> None:
         # Deliberately lock-free: when __del__ runs, no submitter holds
@@ -947,7 +961,7 @@ class Channel:
         # query callback.
 
         # Schedule channel destruction
-        _shutdown_manager.destroy_channel(channel, self._sock_state_cb_handle)
+        self._shutdown_manager.destroy_channel(channel, self._sock_state_cb_handle)
 
     def wait(self, timeout: float=None) -> bool:
         """
