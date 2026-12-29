@@ -839,20 +839,19 @@ class Channel:
 
         dnsrec = dnsrec_p[0]
 
-        # Add the query to the DNS record
-        status = _lib.ares_dns_record_query_add(
-            dnsrec,
-            parse_name(name),
-            query_type,
-            query_class
-        )
-        if status != _lib.ARES_SUCCESS:
-            _lib.ares_dns_record_destroy(dnsrec)
-            raise AresError(status, errno.strerror(status))
-
         # dnsrec is only needed for this call (it's a const parameter); free
         # it once ares_search_dnsrec() returns, regardless of outcome.
         try:
+            # Add the query to the DNS record
+            status = _lib.ares_dns_record_query_add(
+                dnsrec,
+                parse_name(name),
+                query_type,
+                query_class
+            )
+            if status != _lib.ARES_SUCCESS:
+                raise AresError(status, errno.strerror(status))
+
             with self._capture_channel() as channel:
                 userdata = self._register_callback_handle(callback)
                 try:
