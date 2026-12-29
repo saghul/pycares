@@ -7,6 +7,7 @@ name) the handle must still be popped, otherwise it (and the Channel
 reference it carries) leaks forever.
 """
 import unittest
+from unittest import mock
 
 import pycares
 from pycares import _handle_to_channel
@@ -14,6 +15,26 @@ from pycares import _handle_to_channel
 
 def _cb(result, error):
     pass
+
+
+class _DNSRecordCountingLib:
+    """Wraps the cffi lib and counts DNS record creation and destruction."""
+
+    def __init__(self, lib):
+        self._lib = lib
+        self.created = 0
+        self.destroyed = 0
+
+    def ares_dns_record_create(self, *args):
+        self.created += 1
+        return self._lib.ares_dns_record_create(*args)
+
+    def ares_dns_record_destroy(self, dnsrec):
+        self.destroyed += 1
+        return self._lib.ares_dns_record_destroy(dnsrec)
+
+    def __getattr__(self, name):
+        return getattr(self._lib, name)
 
 
 class HandleLeakTest(unittest.TestCase):
@@ -40,6 +61,16 @@ class HandleLeakTest(unittest.TestCase):
                 '\udc80bad', pycares.QUERY_TYPE_A, callback=_cb,
             )
         self.assertEqual(len(_handle_to_channel), before)
+
+    def test_search_does_not_leak_dns_record_on_parse_name_failure(self):
+        lib = _DNSRecordCountingLib(pycares._lib)
+        with mock.patch.object(pycares, '_lib', lib):
+            with self.assertRaises(UnicodeError):
+                self.channel.search(
+                    '\udc80bad', pycares.QUERY_TYPE_A, callback=_cb,
+                )
+        self.assertEqual(lib.created, 1)
+        self.assertEqual(lib.destroyed, lib.created)
 
     def test_getaddrinfo_does_not_leak_on_parse_name_failure(self):
         before = len(_handle_to_channel)
