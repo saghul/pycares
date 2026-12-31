@@ -888,6 +888,41 @@ class DNSTest(unittest.TestCase):
         # TODO: some runners fail with ARES_ECONNREFUSED, which may make sense...
         # self.assertEqual(self.errorno, pycares.errno.ARES_ETIMEOUT)
 
+    def test_channel_option_buffers_stay_alive_during_init(self):
+        ffi = pycares._ffi
+        lib = pycares._lib
+        owners = []
+
+        class FFIRunner:
+            def __getattr__(self, name):
+                return getattr(ffi, name)
+
+            def new(self, cdecl, *args):
+                value = ffi.new(cdecl, *args)
+                if cdecl == "char[]":
+                    owners.append(weakref.ref(value))
+                return value
+
+        class LibRunner:
+            def __getattr__(self, name):
+                return getattr(lib, name)
+
+            def ares_init_options(self, *args):
+                gc.collect()
+                self_test.assertEqual(len(owners), 2)
+                self_test.assertTrue(all(owner() is not None for owner in owners))
+                return lib.ares_init_options(*args)
+
+        self_test = self
+        pycares._ffi = FFIRunner()
+        pycares._lib = LibRunner()
+        try:
+            channel = pycares.Channel(lookups="b", resolvconf_path="/etc/resolv.conf")
+            channel.close()
+        finally:
+            pycares._ffi = ffi
+            pycares._lib = lib
+
     def test_errorcode_dict(self):
         for err in ("ARES_SUCCESS", "ARES_ENODATA", "ARES_ECANCELLED"):
             val = getattr(pycares.errno, err)
