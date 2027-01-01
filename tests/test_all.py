@@ -1128,6 +1128,16 @@ class ChannelCloseTest(unittest.TestCase):
         # Note: The shutdown thread mechanism ensures safe cleanup
         # even when deleted from a different thread
 
+    @unittest.skipUnless(sys.platform == "linux", "counts threads in /proc")
+    def test_forked_child_destroys_channels(self):
+        import subprocess
+
+        script_path = os.path.join(os.path.dirname(__file__), "fork_script.py")
+        result = subprocess.run(
+            [sys.executable, script_path], capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_no_crash_on_interpreter_shutdown(self):
         # Test that channels with pending queries don't crash during interpreter shutdown
         import subprocess
